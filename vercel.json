@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/seo.js": { "includeFiles": "api/_lib/**" }
+    "api/seo.js": { "includeFiles": "api/_lib/seo-data.gzjson" },
+    "api/share.js": { "includeFiles": "{index.html,api/_lib/**,public/moto_logo_light.svg,public/data/{kanji,words}.gzjson}" }
   },
   "headers": [
     {
@@ -10,7 +11,19 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/explore/:key",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?:WhatsApp/.*|.*(?:facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|Pinterestbot|redditbot|SkypeUriPreview|Bluesky Cardyb|Mastodon/|Embedly|Iframely).*)"
+        }
+      ],
+      "destination": "/api/share?kind=page&key=:key"
+    },
     { "source": "/explore/:path*", "destination": "/index.html" },
+    { "source": "/og/:key.png", "destination": "/api/share?kind=image&key=:key" },
     { "source": "/kanji", "destination": "/api/seo?kind=kanji" },
     { "source": "/kanji/:key", "destination": "/api/seo?kind=kanji&key=:key" },
     { "source": "/word/:key", "destination": "/api/seo?kind=word&key=:key" },

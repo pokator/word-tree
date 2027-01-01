@@ -111,7 +111,10 @@ frames it again.
 (`/explore/学校?expand=k:学,k:校&sel=w:学生`), so a copied link, or the
 Share button in the graph toolbar, opens the same graph for anyone. Each
 expansion is its own history step: Back undoes the last one, Forward
-redoes it, and a new search is a new step too.
+redoes it, and a new search is a new step too. Posted in a chat or a feed,
+the link previews as its own word or kanji, with a picture of its graph.
+
+![Preview cards for 学校, 生, 食洗機 and 学校 in meaning mode](docs/share-previews.png)
 
 The layout adapts to the screen's shape, not just its width
 (`src/lib/useLayoutMode.js`): side by side on desktop; stacked with both
@@ -349,6 +352,15 @@ of sync.
   `data/offline-dataset/README.md` for why deployment size matters here).
   The graph modules import with explicit `.js` extensions so that function
   can load them in plain Node.
+- A shared graph's link preview comes from a second function, `api/share.js`.
+  `vercel.json` sends `/explore/` links there only for the crawlers that draw
+  previews, matched by user agent; people always get the app. It answers with
+  `index.html`'s head renamed for the shared word (`src/seo/shareLink.js`), and
+  `/og/<word>.png` is the card (`src/seo/shareCard.js`), drawn with the same
+  layout code as the explorer and turned into a PNG by resvg. A link Moto can't
+  read gets the home page's preview. A new crawler needs its name in both
+  `vercel.json` and `public/robots.txt`. The card's fonts are cut down to the
+  characters Moto shows; `scripts/build-share-fonts.py` rebuilds them.
 - Analytics are [Umami](https://umami.is) (no cookies), served through this
   site's own origin (`/m/*` rewrites in `vercel.json`) so blockers that
   match Umami's domain don't hide visitors. It only loads on the production

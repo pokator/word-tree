@@ -52,7 +52,7 @@ const kunDisplay = (r) => (r.includes(".") ? r.replace(".", "(") + ")" : r);
 const gradeLabel = (g) => (g <= 6 ? `grade ${g}` : "secondary school");
 const count = (n) => n.toLocaleString("en-US");
 
-function clip(s, max) {
+export function clip(s, max) {
   return s.length <= max ? s : `${s.slice(0, max - 1).replace(/[\s,;]+\S*$/, "")}…`;
 }
 
