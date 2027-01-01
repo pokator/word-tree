@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import { buildIndexes } from "./data/deriveIndexes";
-import { STARTER } from "./data/starterDataset";
+import { HOME_STARTER as STARTER } from "./data/starterDataset";
 
 // What the home page does before the dictionary has downloaded: a worker that
 // answers only when told to.
@@ -30,6 +31,10 @@ const arrive = () =>
     workers.at(-1).listeners.message({ data: { ok: true, KANJI: STARTER.KANJI, WORDS, ...buildIndexes(WORDS) } })
   );
 
+// Starter slices as the site serves them, or (by default) none.
+const serveSlices = () =>
+  vi.stubGlobal("fetch", vi.fn(async (url) => new Response(readFileSync(`public${url}`))));
+
 const labels = () => [...document.querySelectorAll("[data-node] .graph-node__label")].map((n) => n.textContent);
 const node = (label) =>
   [...document.querySelectorAll("[data-node]")].find((g) => g.querySelector(".graph-node__label")?.textContent === label);
@@ -54,6 +59,7 @@ beforeEach(() => {
   workers = [];
   localStorage.clear();
   vi.stubGlobal("Worker", HeldWorker);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
 });
 afterEach(() => {
   cleanup();
@@ -89,14 +95,14 @@ describe("before the dictionary arrives", () => {
     expect(here()).toBe("/explore/日本語?expand=k:語,w:英語,k:英&sel=k:英");
   });
 
-  it("waits for the dictionary on any other word", async () => {
+  it("waits for the dictionary if a word's slices don't load", async () => {
     open("/explore/学校");
     expect(labels()).toEqual([]);
     await arrive();
     expect(labels()[0]).toBe("学校");
   });
 
-  it("searching away from the starter word waits too", async () => {
+  it("searching for a word whose slices don't load waits too", async () => {
     open("/");
     const input = screen.getByPlaceholderText("Search...");
     fireEvent.change(input, { target: { value: "学校" } });
@@ -104,6 +110,43 @@ describe("before the dictionary arrives", () => {
     expect(labels()).toEqual([]);
     await arrive();
     expect(labels()[0]).toBe("学校");
+  });
+});
+
+describe("any other word, before the dictionary arrives", () => {
+  beforeEach(serveSlices);
+
+  it("opens a link with its expansions, fetching each slice once", async () => {
+    open("/explore/学校?expand=k:学&sel=w:学生");
+    await waitFor(() => expect(labels()).toEqual(expect.arrayContaining(["学校", "学", "校", "大学"])));
+    expect(screen.getByText(/loading the full dictionary/)).toBeInTheDocument();
+    expect(here()).toBe("/explore/学校?expand=k:学&sel=w:学生"); // 学生 may be further down than one batch
+    const urls = fetch.mock.calls.map(([url]) => url);
+    expect(new Set(urls).size).toBe(urls.length);
+    expect(urls.length).toBeLessThanOrEqual(2);
+  });
+
+  it("fetches what a further expansion needs", async () => {
+    open("/explore/日本語?expand=k:語,w:英語");
+    expect(fetch).not.toHaveBeenCalled();
+    expand("英");
+    expect(screen.getByText(/Loading more words/)).toBeInTheDocument();
+    await waitFor(() => expect(labels()).toContain("英雄"));
+    expect(screen.queryByText(/Loading more words/)).toBeNull();
+  });
+
+  it("draws a rare word by its kanji, and says its definition is loading", async () => {
+    open("/explore/学猿");
+    await waitFor(() => expect(labels()).toEqual(["学猿", "学", "猿"]));
+    expect(screen.getByText("Loading definition…")).toBeInTheDocument();
+    await arrive();
+    expect(screen.getByText(/Not in the dictionary/)).toBeInTheDocument();
+  });
+
+  it("leaves a word without kanji to the dictionary", async () => {
+    open("/explore/ああ");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(labels()).toEqual([]);
   });
 });
 

@@ -12,7 +12,8 @@ import LuckyButton from "./components/LuckyButton";
 import { luckyCandidates, planLuckyGraph } from "./graph/lucky";
 import { useWordData } from "./data/useWordData";
 import { STARTER_ROOT } from "./data/buildStarter";
-import { STARTER, starterCanExpand, starterCovers, starterCoversKanji, starterOps } from "./data/starterDataset";
+import { starterCanExpand, starterCovers, starterOps } from "./data/starterDataset";
+import { useStarter } from "./data/useStarter";
 import { useSemantic } from "./data/useSemantic";
 import { useRecentRoots } from "./data/useRecentRoots";
 import { useProgress } from "./progress/useProgress";
@@ -263,12 +264,13 @@ export default function App() {
   // the graph -- exploring is the app's hook; the definition is one tap away.
   const [mobileView, setMobileView] = useState("explore"); // "explore" | "definitions"
 
-  // While the dictionary downloads, the home page's word is drawn from a slice
-  // of it that ships with the app (see data/starterDataset.js). `graphData` is
+  // While the dictionary downloads, the graph is drawn from small slices of it
+  // (see data/useStarter.js). `graphData` is
   // for the graph and the entry beside it only: everything that needs to know
   // every word (search, bookmarks, Anki) keeps reading `dataset`.
-  const starting = dataset.loading && starterCovers(rootWord, start);
-  const graphData = starting ? STARTER : dataset;
+  const starter = useStarter(rootWord, ops, dataset.loading && start !== "word");
+  const starting = dataset.loading && starterCovers(starter, rootWord, start);
+  const graphData = starting ? starter : dataset;
 
   const [hasExpanded, setHasExpanded] = useState(loadHasExpanded);
   const handleHasExpanded = useCallback(() => {
@@ -309,14 +311,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [semanticReady, opWords.join("\n")]);
 
-  // The starter slice can't do every expansion. Those it can't are in `ops`
-  // but not on screen until the dictionary arrives and the graph is replayed.
-  const starterKey = `${STARTER.source}:${rootWord}:${navKey}`;
+  // The starter slices can't do every expansion. Those they can't are in `ops`
+  // but not on screen until another slice, or the dictionary, arrives and the
+  // graph is replayed.
+  const starterKey = `${starter.source}-${starter.version}:${rootWord}:${navKey}`;
   const fromStarter = starting || builtFor === starterKey;
   const starterPlan = useMemo(
     () =>
-      fromStarter ? starterOps(rootWord, ops, { maxWords, isJlptAllowed, filtered: jlptFilterActive }) : NO_STARTER_PLAN,
-    [fromStarter, rootWord, ops, maxWords, isJlptAllowed, jlptFilterActive]
+      fromStarter ? starterOps(starter, rootWord, ops, { maxWords, isJlptAllowed, filtered: jlptFilterActive }) : NO_STARTER_PLAN,
+    [fromStarter, starter, rootWord, ops, maxWords, isJlptAllowed, jlptFilterActive]
   );
   const waitingOps = starterPlan.waiting;
   let readyKey = null;
@@ -326,7 +329,13 @@ export default function App() {
     setBuiltFor(readyKey);
     // With nothing left waiting, the starter graph is already exactly what the
     // dictionary would draw, so it stays as it is rather than being disturbed.
-    const keep = graph && builtFor === starterKey && dataset.source === "local" && waitingOps.length === 0;
+    // (Unless it was missing the word's own entry, as it is for rare words.)
+    const keep =
+      graph &&
+      builtFor === starterKey &&
+      dataset.source === "local" &&
+      waitingOps.length === 0 &&
+      Boolean(starter.WORDS_BY_TEXT[rootWord]) === Boolean(dataset.WORDS_BY_TEXT[rootWord]);
     const built = keep
       ? graph
       : replayGraph(graphData, rootWord, starting ? starterPlan.ready : ops, {
@@ -387,10 +396,10 @@ export default function App() {
   // on'yomi/kun'yomi (see DictionaryPanel) -- same "Kanji" column idea as
   // componentKanji above, mirrored for the kanji-entry view. Only available
   // once the full dataset (and its containing-words index) has loaded, or for
-  // the few kanji whose top words are in the starter slice.
+  // the few kanji whose top words are in a starter slice.
   const relatedWords = useMemo(() => {
     if (!selectedNode || selectedNode.type !== "kanji" || !graphData.WORDS_CONTAINING_KANJI) return [];
-    if (starting && !starterCoversKanji(selectedNode.char)) return [];
+    if (starting && !starter.tops[selectedNode.char]) return [];
     const candidates = graphData.WORDS_CONTAINING_KANJI[selectedNode.char] ?? [];
     return candidates
       .slice()
@@ -398,7 +407,7 @@ export default function App() {
       .slice(0, 5)
       .map((word) => graphData.WORDS_BY_TEXT[word])
       .filter(Boolean);
-  }, [selectedNode, graphData, starting]);
+  }, [selectedNode, graphData, starting, starter]);
   const selectedItemId = selectedNode && (selectedNode.type === "kanji" ? selectedNode.char : selectedNode.word);
   const selectedJlptLevel = selectedNode
     ? selectedNode.type === "kanji"
@@ -818,7 +827,7 @@ export default function App() {
       const dial = bySense ? commonness.meaning : commonness.kanji;
       if (starting) {
         const op = expandOp(nodeId, maxWords, { mode: forMode, commonness: dial });
-        if (!starterCanExpand(graph, op, { maxWords, filtered: jlptFilterActive })) {
+        if (!starterCanExpand(starter, graph, op, { maxWords, filtered: jlptFilterActive })) {
           // Recorded now, shown once the dictionary arrives.
           if (!waitingOps.includes(op)) setOps((o) => [...o, op]);
           trackOnce("first-expand");
@@ -877,6 +886,7 @@ export default function App() {
     [
       graphData,
       starting,
+      starter,
       waitingOps,
       jlptFilterActive,
       handleHasExpanded,

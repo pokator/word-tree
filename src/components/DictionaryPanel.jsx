@@ -340,7 +340,9 @@ export default function DictionaryPanel({
           {!isKanji && node.reading && <div className="dictionary-panel__reading">{node.reading}</div>}
 
           {isMissing ? (
-            <p className="dictionary-panel__missing">Not in the dictionary &mdash; exploring by its kanji only.</p>
+            <p className="dictionary-panel__missing">
+              {loading ? <>Loading definition&hellip;</> : <>Not in the dictionary &mdash; exploring by its kanji only.</>}
+            </p>
           ) : (
             <Senses senses={node.senses} meanings={splitMeanings(node.meaning)} />
           )}
