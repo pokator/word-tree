@@ -31,6 +31,6 @@
     { "source": "/sitemap-kanji.xml", "destination": "/api/seo?kind=sitemap&key=kanji" },
     { "source": "/sitemap-words.xml", "destination": "/api/seo?kind=sitemap&key=words" },
     { "source": "/m/s.js", "destination": "https://cloud.umami.is/script.js" },
-    { "source": "/m/api/send", "destination": "https://gateway.umami.is/api/send" }
+    { "source": "/m/api/send", "destination": "/api/send" }
   ]
 }

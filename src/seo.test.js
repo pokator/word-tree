@@ -59,7 +59,7 @@ describe("index.html crawler/link-preview tags", () => {
     const vercel = JSON.parse(readFileSync(`${root}vercel.json`, "utf8"));
     const proxied = Object.fromEntries(vercel.rewrites.map((r) => [r.source, r.destination]));
     expect(proxied[umami.getAttribute("src")]).toBe("https://cloud.umami.is/script.js");
-    expect(proxied[`${umami.getAttribute("data-host-url")}/api/send`]).toMatch(/^https:\/\/\w+\.umami\.is\/api\/send$/);
+    expect(proxied[`${umami.getAttribute("data-host-url")}/api/send`]).toBe("/api/send"); // api/send.js
   });
 });
 
