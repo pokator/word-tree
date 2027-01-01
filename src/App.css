@@ -2187,6 +2187,28 @@
   cursor: pointer;
 }
 
+/* A caption on the paper itself rather than a card: how to expand, until
+   you've done it once. The --bg halo keeps the ruled lines off the letters. */
+.graph-hint {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--text);
+  text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg);
+  pointer-events: none;
+}
+
+/* Sits between two of the paper's ruled lines instead of on one. */
+.app[data-layout="desktop"] .graph-hint {
+  top: 36px;
+}
+
 .graph-legend {
   position: absolute;
   left: 16px;
@@ -2952,7 +2974,7 @@ button.legend__row.is-inactive:hover {
   display: none;
 }
 /* Notes drop below the toolbar that floats over the top of the canvas. */
-.app[data-layout="rail"] .graph-note {
+.app[data-layout="rail"] :is(.graph-note, .graph-hint) {
   top: calc(64px + env(safe-area-inset-top, 0px));
 }
 /* With the footer gone, the floating controls sit at the very bottom --

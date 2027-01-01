@@ -80,12 +80,12 @@ describe("before the dictionary arrives", () => {
     open("/explore/日本語?expand=k:語,w:英語");
     expand("英");
     expand("英");
-    expect(screen.getByText(/Those words will appear/)).toBeInTheDocument();
+    expect(screen.getByText(/Loading more words/)).toBeInTheDocument();
     expect(labels()).not.toContain("英国");
 
     await arrive();
     await waitFor(() => expect(labels()).toContain("英国"));
-    expect(screen.queryByText(/Those words will appear/)).toBeNull();
+    expect(screen.queryByText(/Loading more words/)).toBeNull();
     expect(here()).toBe("/explore/日本語?expand=k:語,w:英語,k:英&sel=k:英");
   });
 
@@ -108,7 +108,7 @@ describe("before the dictionary arrives", () => {
 });
 
 describe("expand hint", () => {
-  const hint = () => screen.queryByText(/kanji to see more words/);
+  const hint = () => screen.queryByText(/a kanji to expand/);
 
   it("goes for good after the first expansion", async () => {
     open("/");
@@ -117,12 +117,6 @@ describe("expand hint", () => {
     expect(hint()).toBeNull();
     cleanup();
     open("/");
-    expect(hint()).toBeNull();
-  });
-
-  it("can be dismissed", () => {
-    open("/");
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
     expect(hint()).toBeNull();
   });
 });

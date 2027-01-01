@@ -230,9 +230,7 @@ function LoadingIndicator() {
 
 // The one gesture the graph is built on, and nothing on screen gives it away.
 function expandHint(meaning, touch) {
-  // Kept short enough for one line on a phone.
-  if (touch) return meaning ? "Double-tap a word for related ones" : "Double-tap a kanji for more words";
-  return meaning ? "Double-click a word to see related words" : "Double-click a kanji to see more words that use it";
+  return `${touch ? "Double-tap" : "Double-click"} a ${meaning ? "word" : "kanji"} to expand`;
 }
 
 /**
@@ -263,7 +261,6 @@ export default function GraphPanel({
   waiting = false,
   touch = false,
   showExpandHint = false,
-  onDismissExpandHint,
   crossLabel,
   onCross,
   commonness,
@@ -517,20 +514,12 @@ export default function GraphPanel({
       </div>
 
       <div className="graph-canvas" data-fade-links={oneGraph ? (meaning ? "kanji" : "meaning") : undefined}>
-        {waiting && (
-          <div className="graph-note" role="status">
-            Loading the full dictionary. Those words will appear when it&rsquo;s ready.
-          </div>
+        {graph && !deadEndWord && (waiting || showExpandHint) && (
+          <p className="graph-hint" role={waiting ? "status" : "note"}>
+            {waiting ? "Loading more words…" : expandHint(meaning, touch)}
+          </p>
         )}
-        {graph && showExpandHint && !waiting && !deadEndWord && (
-          <div className="graph-note" role="note">
-            {expandHint(meaning, touch)}
-            <button type="button" className="graph-note__action" onClick={onDismissExpandHint}>
-              Got it
-            </button>
-          </div>
-        )}
-        {deadEndWord && !waiting && (
+        {deadEndWord && (
           <div className="graph-note" role="status">
             No related words for {deadEndWord}.
             {crossLabel && onCross && (

@@ -161,8 +161,8 @@ function loadModeSwitch() {
   }
 }
 
-// Whether this browser has ever expanded a node (or waved the hint away), after
-// which the graph stops explaining how to.
+// Whether this browser has ever expanded a node, after which the
+// graph stops explaining how to.
 function loadHasExpanded() {
   try {
     return localStorage.getItem(EXPANDED_KEY) === "true";
@@ -1096,7 +1096,6 @@ export default function App() {
       waiting={starting && waitingOps.length > 0}
       touch={!isDesktop}
       showExpandHint={!hasExpanded && !tutorialOpen}
-      onDismissExpandHint={handleHasExpanded}
       crossLabel={crossLabel}
       onCross={crossLabel ? () => handleCrossMode(selectedNode.word) : undefined}
       commonness={commonness[mode]}

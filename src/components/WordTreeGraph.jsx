@@ -222,7 +222,7 @@ export default function WordTreeGraph({
     if (!svgEl || !zoomBehaviorRef.current) return;
     const container = containerRef.current;
     const overlays = (container?.closest(".graph-panel") ?? container)?.querySelectorAll(
-      ".graph-zoom-controls, .graph-legend, .graph-panel__toolbar, .graph-note"
+      ".graph-zoom-controls, .graph-legend, .graph-panel__toolbar, .graph-note, .graph-hint"
     );
     const inset = overlayInsets(
       svgEl.getBoundingClientRect(),
@@ -230,7 +230,7 @@ export default function WordTreeGraph({
         const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
         // A note sits right over the nodes, which still drift a little after
         // framing and wear a ring outside their radius, so it gets more room.
-        const extra = el.classList.contains("graph-note") ? 16 : 0;
+        const extra = el.matches(".graph-note, .graph-hint") ? 16 : 0;
         return { left, right, top, bottom: bottom + extra, width, height };
       })
     );

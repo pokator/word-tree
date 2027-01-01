@@ -12,14 +12,14 @@ const JLPT_OPTIONS = [
 const MAX_WORDS_OPTIONS = [5, 8, 12, 20, 40, Infinity];
 
 const MODE_SWITCH_OPTIONS = [
-  { value: "separate", label: "Separate graphs" },
-  { value: "mixed", label: "One graph" },
+  { value: "separate", label: "Separate graphs", title: "Each mode keeps its own graph" },
+  { value: "mixed", label: "One graph", title: "Both modes build on the same graph" },
 ];
 
 const LINK_COLOR_OPTIONS = [
   { value: "off", label: "Off" },
-  { value: "position", label: "Position" },
-  { value: "reading", label: "Reading" },
+  { value: "position", label: "Position", title: "Dashes mark where the kanji sits in the word" },
+  { value: "reading", label: "Reading", title: "Dashes mark on'yomi or kun'yomi" },
 ];
 
 /**
@@ -77,10 +77,7 @@ export default function FiltersPanel({
             <span>Familiar</span>
             <span>Adventurous</span>
           </div>
-          <p className="filters-panel__hint">
-            {meaning ? "Everyday words, or rarer ones." : "Which words each kanji shows first."} Reset to redo this
-            graph.
-          </p>
+          <p className="filters-panel__hint">Applies to new words</p>
         </div>
       )}
 
@@ -100,7 +97,7 @@ export default function FiltersPanel({
             </button>
           ))}
         </div>
-        <p className="filters-panel__hint">Based on hardest kanji. Reset re-applies.</p>
+        <p className="filters-panel__hint">By hardest kanji</p>
       </div>
 
       <div className="filters-panel__section">
@@ -139,7 +136,7 @@ export default function FiltersPanel({
               picking one clears the others instead of three independent
               toggles. */}
           <div className="filters-panel__chips" role="radiogroup" aria-labelledby="link-pattern-label">
-            {LINK_COLOR_OPTIONS.map(({ value, label }) => (
+            {LINK_COLOR_OPTIONS.map(({ value, label, title }) => (
               <button
                 key={value}
                 type="button"
@@ -147,12 +144,12 @@ export default function FiltersPanel({
                 className={`filters-panel__chip${linkColorMode === value ? " is-active" : ""}`}
                 onClick={() => onSetLinkColorMode(value)}
                 aria-checked={linkColorMode === value}
+                title={title}
               >
                 {label}
               </button>
             ))}
           </div>
-          <p className="filters-panel__hint">Dashes mark kanji position or reading type.</p>
         </div>
       )}
 
@@ -170,7 +167,7 @@ export default function FiltersPanel({
             </option>
           ))}
         </select>
-        {groups.length === 0 && <p className="filters-panel__hint">Tag a bookmarked word first.</p>}
+        {groups.length === 0 && <p className="filters-panel__hint">Tag a bookmark first</p>}
       </div>
 
       <div className="filters-panel__section">
@@ -190,7 +187,7 @@ export default function FiltersPanel({
             Switching modes <span className="beta-tag">Beta</span>
           </span>
           <div className="filters-panel__chips" role="radiogroup" aria-labelledby="mode-switch-label">
-            {MODE_SWITCH_OPTIONS.map(({ value, label }) => (
+            {MODE_SWITCH_OPTIONS.map(({ value, label, title }) => (
               <button
                 key={value}
                 type="button"
@@ -198,14 +195,12 @@ export default function FiltersPanel({
                 className={`filters-panel__chip${modeSwitch === value ? " is-active" : ""}`}
                 onClick={() => onSetModeSwitch(value)}
                 aria-checked={modeSwitch === value}
+                title={title}
               >
                 {label}
               </button>
             ))}
           </div>
-          <p className="filters-panel__hint">
-            {modeSwitch === "mixed" ? "Both modes build on this graph." : "Each mode keeps its own graph."}
-          </p>
         </div>
       )}
 
