@@ -354,7 +354,9 @@ of sync.
   match Umami's domain don't hide visitors. It only loads on the production
   domain; the custom events (search, first expand, organize, bookmark, sign-in, Anki
   connect/blocked, `.tsv` export, share) are in `src/lib/events.js`'s
-  callers.
+  callers. The kanji and word pages send one of their own, `explore-click`,
+  from `src/seo/render.js`: a click into the explorer, with the `page` type
+  and which `link`.
 - `src/anki/ankiConnect.js` talks to AnkiConnect's local HTTP API;
   `src/anki/ankiSync.js` is the two-way bridge (cards out, status back),
   driven by `src/anki/useAnkiSync.js`; `src/bookmarks/collections.js` builds

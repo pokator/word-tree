@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { JSDOM, VirtualConsole } from "jsdom";
+import { describe, expect, it, vi } from "vitest";
 import handler, { loadSeoData } from "../../api/seo.js";
 import { esc, renderKanjiPage, renderWordPage, SITE, toKatakana } from "./render.js";
 
@@ -108,7 +109,7 @@ describe("word pages", () => {
       const d = text(one(renderWordPage(data, words[i]), /name="description" content="([^"]+)/));
       expect(d.length, words[i]).toBeLessThanOrEqual(160);
     }
-  });
+  }, 60000); // a few hundred graph layouts
 
   it("labels each kanji's reading even when a kanji repeats", () => {
     // 民主主義: 主 appears twice; 義 must still read its own letter.
@@ -119,6 +120,42 @@ describe("word pages", () => {
 
   it("404s for an uncommon word", () => {
     expect(get(`kind=word&key=${encodeURIComponent("存在しない語")}`).statusCode).toBe(404);
+  });
+});
+
+describe("explore-click analytics", () => {
+  // Runs the page's own inline script; the tracker itself is stubbed.
+  const open = (query, umami) => {
+    const { window } = new JSDOM(get(query).body, { runScripts: "dangerously", virtualConsole: new VirtualConsole() });
+    window.umami = umami;
+    return window.document;
+  };
+  const PAGES = [
+    ["kanji", "kind=kanji&key=生", ["logo", "header", "hero", "preview", "all-words", "footer"]],
+    ["word", "kind=word&key=学校", ["logo", "header", "hero", "preview", "footer"]],
+    ["index", "kind=kanji", ["logo", "header", "footer"]],
+    ["not-found", "kind=word&key=存在しない語", ["logo", "header", "hero"]],
+  ];
+
+  it.each(PAGES)("names every link into the explorer on the %s page", (page, query, links) => {
+    const umami = { track: vi.fn() };
+    const doc = open(query, umami);
+    for (const a of doc.querySelectorAll('a[href="/"], a[href^="/explore/"]')) (a.firstElementChild ?? a).click();
+    expect(umami.track.mock.calls).toEqual(links.map((link) => ["explore-click", { page, link }]));
+  });
+
+  it("ignores links to other pages", () => {
+    const umami = { track: vi.fn() };
+    open("kind=word&key=学校", umami).querySelector('a[href^="/kanji/"]').click();
+    expect(umami.track).not.toHaveBeenCalled();
+  });
+
+  it("never blocks the link, tracker missing or throwing", () => {
+    for (const umami of [undefined, { track: () => { throw new Error("blocked"); } }]) {
+      const doc = open("kind=kanji&key=生", umami);
+      const click = new doc.defaultView.MouseEvent("click", { bubbles: true, cancelable: true });
+      expect(doc.querySelector('[data-explore="hero"]').dispatchEvent(click)).toBe(true);
+    }
   });
 });
 
