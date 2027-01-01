@@ -1,4 +1,4 @@
-// Serves the crawlable pages -- /kanji, /kanji/<k>, /word/<w>, and the
+// Serves the crawlable pages -- /kanji, /kanji/<k>, /kanji/n5..n1, /word/<w>, and the
 // sitemaps /sitemap.xml, /sitemap-kanji.xml, /sitemap-words.xml (routed here by vercel.json rewrites). Rendered on request from one
 // compact data file and cached at Vercel's edge until the next deploy, so
 // deployments don't carry ~28k prebuilt HTML files (see
@@ -8,6 +8,7 @@ import { gunzipSync } from "node:zlib";
 import {
   renderKanjiIndex,
   renderKanjiPage,
+  renderLevelPage,
   renderNotFound,
   renderSitemap,
   renderWordPage,
@@ -66,7 +67,7 @@ function serve(req, res) {
   } else if (kind === "kanji" && !key) {
     body = renderKanjiIndex(d);
   } else if (kind === "kanji" || kind === "word") {
-    body = kind === "kanji" ? renderKanjiPage(d, key) : renderWordPage(d, key);
+    body = kind === "kanji" ? (renderLevelPage(d, key) ?? renderKanjiPage(d, key)) : renderWordPage(d, key);
     if (!body) {
       status = 404;
       // By code point: slicing UTF-16 could split an astral kanji in half.

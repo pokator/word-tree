@@ -1,5 +1,5 @@
 // Server-rendered, crawlable pages for search: /kanji/<k>, /word/<w>,
-// /kanji (index) and /sitemap.xml. Pure functions of the data built by
+// /kanji (index), /kanji/n5 to /kanji/n1 (JLPT levels) and /sitemap.xml. Pure functions of the data built by
 // scripts/generate-seo-data.mjs, so they're unit-testable and api/seo.js
 // is a thin wrapper. Plain HTML + one inline stylesheet; the only JavaScript
 // is analytics. Every page links into the interactive graph at /explore/.
@@ -39,6 +39,7 @@ export function esc(s) {
 
 const kanjiPath = (c) => `/kanji/${encodeURIComponent(c)}`;
 const wordPath = (w) => `/word/${encodeURIComponent(w)}`;
+const levelPath = (n) => `/kanji/n${n}`;
 const explorePath = (root, expand = []) =>
   `/explore/${encodeURIComponent(root)}${expand.length ? `?expand=${expand.map(encodeURIComponent).join(",")}` : ""}`;
 
@@ -84,7 +85,7 @@ main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:16px 0 20px}
 .facts dt{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding-top:3px}
 .facts dd{margin:0;color:var(--text-h)}
-.badge{display:inline-block;border:1px solid var(--border);border-radius:9999px;padding:1px 10px;font-size:13px;margin-right:6px}
+.badge{display:inline-block;text-decoration:none;border:1px solid var(--border);border-radius:9999px;padding:1px 10px;font-size:13px;margin-right:6px}
 .preview{margin:32px 0 0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:repeating-linear-gradient(0deg,transparent,transparent 39px,var(--border) 40px) var(--bg)}
 .preview figcaption{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--border);font-size:14px;flex-wrap:wrap;background:var(--surface)}
 .words{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
@@ -96,6 +97,8 @@ main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
 .note{font-size:14px;margin:12px 0 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
 .chips a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);text-decoration:none;font-size:22px;color:var(--text-h)}
+.chips a[aria-current]{border-color:var(--accent);color:var(--accent)}
+.chips--levels a{font-size:16px;padding:0 14px}
 .kcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;list-style:none;padding:0;margin:0}
 .kcards a,.kcards div{display:block;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;text-decoration:none}
 .kcards .c{font-family:"Shippori Mincho",serif;font-size:40px;line-height:1.1;color:var(--text-h)}
@@ -127,7 +130,7 @@ const breadcrumbList = (crumbs) => ({
   itemListElement: crumbs.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + path })),
 });
 
-/** `kind` names the page type in analytics: kanji, word, index or not-found. */
+/** `kind` names the page type in analytics: kanji, word, index, jlpt or not-found. */
 function page({ kind, title, description, path, body, jsonLd, crumbs, noindex = false }) {
   const url = SITE + path;
   const graph =
@@ -245,7 +248,7 @@ export function renderKanjiPage(data, char) {
 <dl class="facts">
 ${on.length ? `<dt>On'yomi</dt><dd lang="ja">${esc(on.join("、"))}</dd>` : ""}
 ${kun.length ? `<dt>Kun'yomi</dt><dd lang="ja">${esc(kun.join("、"))}</dd>` : ""}
-<dt>Level</dt><dd>${k.jlpt ? `<span class="badge">JLPT N${k.jlpt}</span>` : ""}<span class="badge">Jōyō, ${gradeLabel(k.grade)}</span></dd>
+<dt>Level</dt><dd>${k.jlpt ? `<a class="badge" href="${levelPath(k.jlpt)}">JLPT N${k.jlpt}</a>` : ""}<span class="badge">Jōyō, ${gradeLabel(k.grade)}</span></dd>
 <dt>Words</dt><dd>${count(k.total)} in the dictionary</dd>
 </dl>
 <a class="btn" href="${explore}" data-explore="hero">Explore ${esc(char)} in the word graph →</a>
@@ -367,6 +370,80 @@ ${related.length ? `<h2>Words that share its kanji</h2><ul class="words">${relat
   });
 }
 
+// ------------------------------------------------------------- JLPT levels
+
+const LEVELS = [5, 4, 3, 2, 1]; // easiest first
+const WORDS_PER_LEVEL = 200;
+
+const kanjiChips = (data, chars) =>
+  `<ul class="chips">${chars
+    .map((c) => `<li><a href="${kanjiPath(c)}" lang="ja" title="${esc(data.kanji[c].m)}">${esc(c)}</a></li>`)
+    .join("")}</ul>`;
+
+/** Links to the five level pages, `current` marked. */
+const levelNav = (current) =>
+  `<ul class="chips chips--levels">${LEVELS.map(
+    (n) => `<li><a href="${levelPath(n)}"${n === current ? ' aria-current="page"' : ""}>N${n}</a></li>`
+  ).join("")}</ul>`;
+
+/**
+ * The common words a JLPT level unlocks: all their kanji are at this level or
+ * an easier one, and at least one is new at this level. So each word belongs
+ * to exactly one level, or to none if any of its kanji has no level.
+ * Most common first; within a commonness band, numbers last, then shortest.
+ */
+export function wordsUnlockedAt(data, level) {
+  const levelOf = (c) => (data.kanji[c] ?? data.extraKanji[c])?.jlpt ?? 0;
+  const isNumber = (w) => (data.words[w].s[0]?.p.includes("numeric") ? 1 : 0);
+  return Object.keys(data.words)
+    .filter((w) => Math.min(...extractKanjiComponents(w).map(levelOf)) === level)
+    .sort((a, b) => data.words[a].rank - data.words[b].rank || isNumber(a) - isNumber(b) || a.length - b.length);
+}
+
+/** `key` is "n5" to "n1", any case; null for anything else. */
+export function renderLevelPage(data, key) {
+  const level = Number(/^n([1-5])$/i.exec(key)?.[1]);
+  if (!level) return null;
+  const jlpt = `JLPT N${level}`;
+  const joyo = data.joyo.filter((c) => data.kanji[c].jlpt === level);
+  // No page of their own, so these open in the explorer.
+  const others = Object.keys(data.extraKanji).filter((c) => data.extraKanji[c].jlpt === level);
+  const total = count(joyo.length + others.length);
+  const words = wordsUnlockedAt(data, level);
+  const shown = words.slice(0, WORDS_PER_LEVEL);
+  const range = level === 5 ? "N5" : `N5 to N${level}`;
+  const more = level === 5 ? "" : "more ";
+
+  const body = `
+<nav class="crumbs"><a href="/kanji">Kanji</a> › ${jlpt}</nav>
+<h1 style="font-size:40px;letter-spacing:-1px">${jlpt} kanji</h1>
+<p>${total} kanji. They unlock <a href="#words">${count(words.length)} ${more}common words</a>.</p>
+${levelNav(level)}
+<h2>Kanji</h2>
+${kanjiChips(data, joyo)}
+${others.length ? `<h2>Beyond the jōyō list</h2><ul class="chips">${others
+    .map((c) => `<li><a href="${explorePath(c, [`k:${c}`])}" data-explore="kanji" lang="ja" title="${esc(data.extraKanji[c].m)}">${esc(c)}</a></li>`)
+    .join("")}</ul>` : ""}
+<h2 id="words">Words they unlock</h2>
+<p>Written with only ${range} kanji. Most common first.</p>
+<ul class="words">${shown
+    .map((w) => wordItem([w, data.words[w].r, data.words[w].s[0].g.slice(0, 2).join("; "), "", 1]))
+    .join("")}</ul>
+<p class="note">The ${shown.length} most common of ${count(words.length)}. Open a kanji for more.</p>
+<p class="note">The JLPT has no official kanji list. This is a commonly used one.</p>
+<section class="cta"><p>See how these words connect.</p><a class="btn" href="/" data-explore="footer">Open the explorer →</a></section>`;
+
+  return page({
+    kind: "jlpt",
+    title: `${jlpt} kanji list: ${total} kanji & the words they unlock | Moto`,
+    description: `All ${total} ${jlpt} kanji, and ${count(words.length)} ${more}common words written with only ${range} kanji, with readings and meanings.`,
+    path: levelPath(level),
+    body,
+    crumbs: [["Kanji", "/kanji"], [jlpt, levelPath(level)]],
+    jsonLd: { "@type": "DefinedTermSet", name: `${jlpt} kanji`, url: SITE + levelPath(level) },
+  });
+}
+
 // ------------------------------------------------------------- kanji index
 
 export function renderKanjiIndex(data) {
@@ -375,12 +452,12 @@ export function renderKanjiIndex(data) {
   const body = `
 <h1 style="font-size:40px;letter-spacing:-1px">The ${count(data.joyo.length)} jōyō kanji</h1>
 <p>Every kanji on Japan's official list for everyday use, by the school year it's taught in. Each page has its meanings and readings, and the words built from it, grouped by on'yomi and kun'yomi.</p>
+<h2>By JLPT level</h2>
+${levelNav()}
 ${Object.entries(groups)
   .map(
     ([g, list]) =>
-      `<h2>${Number(g) <= 6 ? `Grade ${g}` : "Secondary school"} <small style="font-family:'Instrument Sans',sans-serif;font-size:14px">${list.length} kanji</small></h2><ul class="chips">${list
-        .map((c) => `<li><a href="${kanjiPath(c)}" lang="ja" title="${esc(data.kanji[c].m)}">${esc(c)}</a></li>`)
-        .join("")}</ul>`
+      `<h2>${Number(g) <= 6 ? `Grade ${g}` : "Secondary school"} <small style="font-family:'Instrument Sans',sans-serif;font-size:14px">${list.length} kanji</small></h2>${kanjiChips(data, list)}`
   )
   .join("")}
 <section class="cta"><p>Or start from any word and watch it branch into its kanji.</p><a class="btn" href="/" data-explore="footer">Open the explorer →</a></section>`;
@@ -424,7 +501,7 @@ ${entries.join("\n")}
     );
   }
   let urls;
-  if (part === "kanji") urls = [`${SITE}/`, `${SITE}/kanji`, ...data.joyo.map((c) => SITE + kanjiPath(c))];
+  if (part === "kanji") urls = [`${SITE}/`, `${SITE}/kanji`, ...LEVELS.map((n) => SITE + levelPath(n)), ...data.joyo.map((c) => SITE + kanjiPath(c))];
   else if (part === "words") urls = Object.keys(data.words).map((w) => SITE + wordPath(w));
   else return null;
   return xml("urlset", urls.map((u) => `<url><loc>${esc(u)}</loc>${lastmod}</url>`));

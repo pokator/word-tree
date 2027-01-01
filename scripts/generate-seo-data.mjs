@@ -80,8 +80,11 @@ for (const { char, grade } of joyo) {
   };
 }
 
-// Word pages also need the non-jōyō kanji they're built from.
+// Non-jōyō kanji: the ones word pages are built from (added below), and every
+// one with a JLPT level, so the /kanji/n5../kanji/n1 lists are complete.
 const extraKanji = {};
+const extra = (k) => ({ m: KANJI[k].meaning, on: KANJI[k].onyomi ?? [], kun: KANJI[k].kunyomi ?? [], jlpt: KANJI[k].jlpt ?? null });
+for (const k of Object.keys(KANJI)) if (KANJI[k].jlpt && !kanji[k]) extraKanji[k] = extra(k);
 const words = {};
 for (const w of WORDS) {
   if (!pageWords.has(w.word)) continue;
@@ -89,7 +92,7 @@ for (const w of WORDS) {
   const types = kanjiReadingTypes(dataset, w.word, w.reading);
   for (const k of comps) {
     if (!kanji[k] && KANJI[k] && !extraKanji[k]) {
-      extraKanji[k] = { m: KANJI[k].meaning, on: KANJI[k].onyomi ?? [], kun: KANJI[k].kunyomi ?? [], jlpt: KANJI[k].jlpt ?? null };
+      extraKanji[k] = extra(k);
     }
   }
   words[w.word] = {
