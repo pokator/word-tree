@@ -277,6 +277,10 @@ drawn exactly as the explorer draws it. They're plain server-rendered HTML
 (no JavaScript), for search engines and for anyone who lands on one, and
 `/sitemap.xml` lists them all.
 
+`/kanji/n5` to `/kanji/n1` list each JLPT level's kanji and the common words
+it unlocks: words whose kanji are all at that level or easier, with at least
+one new at that level.
+
 ## Theming
 
 Light and dark are two distinct, fully-designed palettes rather than one

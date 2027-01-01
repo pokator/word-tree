@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 import handler, { loadSeoData } from "../../api/seo.js";
-import { esc, renderKanjiPage, renderWordPage, SITE, toKatakana } from "./render.js";
+import { esc, renderKanjiPage, renderWordPage, SITE, toKatakana, wordsUnlockedAt } from "./render.js";
 
 const data = loadSeoData();
 
@@ -84,6 +84,50 @@ describe("kanji pages", () => {
   });
 });
 
+describe("JLPT level pages", () => {
+  const LEVELS = [5, 4, 3, 2, 1];
+  const levelOf = (c) => (data.kanji[c] ?? data.extraKanji[c])?.jlpt;
+
+  it("lists every kanji of each level in the dataset", () => {
+    const all = Object.values(JSON.parse(readFileSync(resolve(import.meta.dirname, "../../data/offline-dataset/kanji.json"), "utf8")));
+    for (const n of LEVELS) {
+      const res = get(`kind=kanji&key=n${n}`);
+      expect(res.statusCode).toBe(200);
+      const doc = new JSDOM(res.body).window.document;
+      const listed = [...doc.querySelectorAll('.chips:not(.chips--levels) a')].map((a) => a.textContent);
+      expect(listed.sort()).toEqual(all.filter((k) => k.jlpt === n).map((k) => k.char).sort());
+      expect(doc.querySelectorAll(".words li")).toHaveLength(200);
+      expect(doc.querySelector('.chips--levels [aria-current="page"]').textContent).toBe(`N${n}`);
+      expect(doc.querySelector('meta[name="description"]').content.length).toBeLessThanOrEqual(160);
+      expect(doc.querySelector('link[rel="canonical"]').href).toBe(`${SITE}/kanji/n${n}`);
+    }
+  });
+
+  it("unlocks words whose kanji are all at the level or easier, one of them new", () => {
+    const seen = new Set();
+    for (const n of LEVELS) {
+      for (const w of wordsUnlockedAt(data, n)) {
+        const levels = [...w].filter((c) => data.kanji[c] ?? data.extraKanji[c]).map(levelOf);
+        expect(Math.min(...levels), w).toBe(n);
+        expect(seen.has(w), w).toBe(false);
+        seen.add(w);
+      }
+    }
+    expect(wordsUnlockedAt(data, 5)).toContain("学生");
+    expect(wordsUnlockedAt(data, 4)).toContain("会社");
+  });
+
+  it("takes either case, and no other level", () => {
+    expect(get("kind=kanji&key=N5").body).toBe(get("kind=kanji&key=n5").body);
+    for (const key of ["n0", "n6", "n55"]) expect(get(`kind=kanji&key=${key}`).statusCode).toBe(404);
+  });
+
+  it("is linked from the index and from its kanji", () => {
+    for (const n of LEVELS) expect(get("kind=kanji").body).toContain(`href="/kanji/n${n}"`);
+    expect(get("kind=kanji&key=生").body).toContain('href="/kanji/n5"');
+  });
+});
+
 describe("word pages", () => {
   it("renders senses, kanji breakdown and related words", () => {
     const res = get(`kind=word&key=${encodeURIComponent("学校")}`);
@@ -134,6 +178,7 @@ describe("explore-click analytics", () => {
     ["kanji", "kind=kanji&key=生", ["logo", "header", "hero", "preview", "all-words", "footer"]],
     ["word", "kind=word&key=学校", ["logo", "header", "hero", "preview", "footer"]],
     ["index", "kind=kanji", ["logo", "header", "footer"]],
+    ["jlpt", "kind=kanji&key=n5", ["logo", "header", "footer"]],
     ["not-found", "kind=word&key=存在しない語", ["logo", "header", "hero"]],
   ];
 
@@ -183,7 +228,7 @@ describe("index and sitemap", () => {
   it("the child sitemaps list home, index, every kanji and word page, each with a lastmod", () => {
     const kanji = get("kind=sitemap&key=kanji");
     const words = get("kind=sitemap&key=words");
-    expect(locs(kanji.body)).toHaveLength(2 + 2136);
+    expect(locs(kanji.body)).toHaveLength(2 + 5 + 2136);
     expect(locs(words.body)).toHaveLength(Object.keys(data.words).length);
     for (const { body } of [kanji, words]) {
       expect(body).toContain("<urlset");
