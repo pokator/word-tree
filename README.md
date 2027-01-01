@@ -363,7 +363,9 @@ of sync.
   characters Moto shows; `scripts/build-share-fonts.py` rebuilds them.
 - Analytics are [Umami](https://umami.is) (no cookies), served through this
   site's own origin (`/m/*` rewrites in `vercel.json`) so blockers that
-  match Umami's domain don't hide visitors. It only loads on the production
+  match Umami's domain don't hide visitors. Events go through a small Vercel
+  Function (`api/send.js`) that adds the visitor's IP address, which a plain
+  rewrite would replace with Vercel's. It only loads on the production
   domain; the custom events (search, first expand, organize, bookmark, sign-in, Anki
   connect/blocked, `.tsv` export, share) are in `src/lib/events.js`'s
   callers. The kanji and word pages send one of their own, `explore-click`,
