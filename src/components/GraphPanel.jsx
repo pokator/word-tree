@@ -228,6 +228,13 @@ function LoadingIndicator() {
   );
 }
 
+// The one gesture the graph is built on, and nothing on screen gives it away.
+function expandHint(meaning, touch) {
+  // Kept short enough for one line on a phone.
+  if (touch) return meaning ? "Double-tap a word for related ones" : "Double-tap a kanji for more words";
+  return meaning ? "Double-click a word to see related words" : "Double-click a kanji to see more words that use it";
+}
+
 /**
  * The secondary, exploratory tool alongside DictionaryPanel: the word-tree
  * graph plus everything that controls what it shows (Filters, Reset) and
@@ -253,6 +260,10 @@ export default function GraphPanel({
   modeSwitch,
   onSetModeSwitch,
   deadEndWord,
+  waiting = false,
+  touch = false,
+  showExpandHint = false,
+  onDismissExpandHint,
   crossLabel,
   onCross,
   commonness,
@@ -506,7 +517,20 @@ export default function GraphPanel({
       </div>
 
       <div className="graph-canvas" data-fade-links={oneGraph ? (meaning ? "kanji" : "meaning") : undefined}>
-        {deadEndWord && (
+        {waiting && (
+          <div className="graph-note" role="status">
+            Loading the full dictionary. Those words will appear when it&rsquo;s ready.
+          </div>
+        )}
+        {graph && showExpandHint && !waiting && !deadEndWord && (
+          <div className="graph-note" role="note">
+            {expandHint(meaning, touch)}
+            <button type="button" className="graph-note__action" onClick={onDismissExpandHint}>
+              Got it
+            </button>
+          </div>
+        )}
+        {deadEndWord && !waiting && (
           <div className="graph-note" role="status">
             No related words for {deadEndWord}.
             {crossLabel && onCross && (
@@ -676,6 +700,7 @@ export default function GraphPanel({
         )}
         <p className="graph-panel__stats">
           {stats.words} words &middot; {stats.kanji} kanji shown
+          {graph && datasetLoading ? " · loading the full dictionary…" : ""}
           {datasetSource === "tiny-fallback" && !datasetLoading ? " · offline demo data" : ""}
           {stats.semanticFailed ? " · meaning data didn't load, check your connection" : ""}
         </p>

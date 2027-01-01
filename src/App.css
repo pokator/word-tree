@@ -2951,6 +2951,10 @@ button.legend__row.is-inactive:hover {
 .app[data-layout="rail"] .graph-panel__footer {
   display: none;
 }
+/* Notes drop below the toolbar that floats over the top of the canvas. */
+.app[data-layout="rail"] .graph-note {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+}
 /* With the footer gone, the floating controls sit at the very bottom --
    clear of a landscape iPhone's home indicator. */
 .app[data-layout="rail"] .graph-legend,

@@ -13,14 +13,33 @@ import { buildIndexes } from "./deriveIndexes";
 // This dictionary is now on the critical path for every user (there's no
 // slower-but-guaranteed Supabase path behind it anymore), so a stalled
 // request should fail into the tiny fallback fixture rather than hang
-// `dataset.loading` forever.
-const FETCH_TIMEOUT_MS = 20_000;
+// `dataset.loading` forever. Stalled means no bytes for this long, not slow:
+// a limit on the whole download would cut off anyone under ~3 Mbps, who'd wait
+// through it only to be given the fallback.
+const STALL_TIMEOUT_MS = 20_000;
 
 async function fetchGzippedJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  const decompressed = res.body.pipeThrough(new DecompressionStream("gzip"));
-  return new Response(decompressed).json();
+  const controller = new AbortController();
+  let timer;
+  const stillAlive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(new Error(`Stalled fetching ${url}`)), STALL_TIMEOUT_MS);
+  };
+  stillAlive();
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+    const watched = new TransformStream({
+      transform(chunk, out) {
+        stillAlive();
+        out.enqueue(chunk);
+      },
+    });
+    const decompressed = res.body.pipeThrough(watched).pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(decompressed).json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Production builds serve these files from jsDelivr (see dataCdnBase in

@@ -10,7 +10,7 @@
     "test": "vitest run",
     "preview": "vite preview",
     "generate:seed": "node scripts/generate-seed-sql.mjs",
-    "generate:offline-gz": "node scripts/compress-offline-dataset.mjs",
+    "generate:offline-gz": "node scripts/compress-offline-dataset.mjs && node scripts/generate-starter.mjs",
     "generate:seo-data": "node scripts/generate-seo-data.mjs"
   },
   "dependencies": {

@@ -70,4 +70,39 @@ describe("datasetWorker", () => {
     expect(reply.ok).toBe(true);
     expect(fetchMock.mock.calls.every(([url]) => url.startsWith("/data/"))).toBe(true);
   });
+
+  // `gaps`: how long the server goes quiet before each part of words.gzjson.
+  const trickle = (gaps) => async (url, { signal }) => {
+    if (!url.endsWith("words.gzjson")) return serve(url);
+    const bytes = new Uint8Array(files["words.gzjson"]);
+    const size = Math.ceil(bytes.length / gaps.length);
+    return new Response(
+      new ReadableStream({
+        async start(out) {
+          signal.addEventListener("abort", () => out.error(signal.reason));
+          for (const [i, gap] of gaps.entries()) {
+            await new Promise((resolve) => setTimeout(resolve, gap));
+            if (signal.aborted) return;
+            out.enqueue(bytes.slice(i * size, (i + 1) * size));
+          }
+          out.close();
+        },
+      })
+    );
+  };
+
+  it("lets a slow download finish, but gives up on a stalled one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const slow = run({ baseUrl: "/" }, trickle([15_000, 15_000, 15_000]));
+      await vi.advanceTimersByTimeAsync(46_000);
+      expect((await slow).reply.WORDS).toEqual([FULL]);
+
+      const stalled = run({ baseUrl: "/" }, trickle([1_000, 60_000]));
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect((await stalled).reply.ok).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

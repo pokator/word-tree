@@ -216,17 +216,23 @@ export default function WordTreeGraph({
   }
 
   // Frames the whole graph in the space the overlaid controls (zoom
-  // buttons, legend, and the rail's floating toolbar) leave clear.
+  // buttons, legend, notes, and the rail's floating toolbar) leave clear.
   function fitToContent(duration, nodes = [...simNodesMapRef.current.values()]) {
     const svgEl = svgRef.current;
     if (!svgEl || !zoomBehaviorRef.current) return;
     const container = containerRef.current;
     const overlays = (container?.closest(".graph-panel") ?? container)?.querySelectorAll(
-      ".graph-zoom-controls, .graph-legend, .graph-panel__toolbar"
+      ".graph-zoom-controls, .graph-legend, .graph-panel__toolbar, .graph-note"
     );
     const inset = overlayInsets(
       svgEl.getBoundingClientRect(),
-      [...(overlays ?? [])].map((el) => el.getBoundingClientRect())
+      [...(overlays ?? [])].map((el) => {
+        const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
+        // A note sits right over the nodes, which still drift a little after
+        // framing and wear a ring outside their radius, so it gets more room.
+        const extra = el.classList.contains("graph-note") ? 16 : 0;
+        return { left, right, top, bottom: bottom + extra, width, height };
+      })
     );
     const t = fitTransform(nodes, size.width, size.height, {
       pad: {

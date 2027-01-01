@@ -88,6 +88,7 @@ an entry rather than picking just one (see the multi-spelling note above):
   onyomi: string[], kunyomi: string[], jlpt }`; `jlpt` may be omitted.
 
 Then run `npm run generate:offline-gz` to refresh the compressed files the
-app actually serves, and `npm run generate:seed` to regenerate
+app actually serves and `src/data/starter.json` (the slice bundled for the
+first paint), and `npm run generate:seed` to regenerate
 `supabase/seed.sql` from the refreshed files, and re-run `supabase/schema.sql`
 + `supabase/seed.sql` in the Supabase SQL editor (both idempotent/upserting).
