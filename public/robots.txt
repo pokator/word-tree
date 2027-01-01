@@ -12,12 +12,33 @@ User-agent: gptbot
 User-agent: petalbot
 Disallow: /
 
+# Link-preview fetchers, which read a shared graph's title and image when
+# someone posts it. They run no JavaScript, so they never load the dictionary.
+# vercel.json sends the same names to api/share.js.
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: Twitterbot
+User-agent: LinkedInBot
+User-agent: Slackbot
+User-agent: Slackbot-LinkExpanding
+User-agent: Discordbot
+User-agent: TelegramBot
+User-agent: WhatsApp
+User-agent: Pinterestbot
+User-agent: redditbot
+User-agent: SkypeUriPreview
+User-agent: Embedly
+User-agent: Iframely
+Allow: /
+Disallow: /data/
+
 User-agent: *
 Allow: /
 # The explorer and its ~7MB dictionary are for people. Crawlers get the
 # server-rendered /kanji and /word pages instead (see the sitemap), and
 # rendering the app would download the whole dictionary on every visit.
 Disallow: /explore/
+Disallow: /og/
 Disallow: /data/
 
 Sitemap: https://moto.souravbanerjee.com/sitemap.xml

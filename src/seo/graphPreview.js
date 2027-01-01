@@ -11,6 +11,7 @@ import { nodeRadius } from "../graph/layout.js";
 import { charOffsetX, kanjiPathColorMap } from "../graph/kanjiPathColors.js";
 import { DEFAULT_MAX_WORDS } from "../graph/exploreState.js";
 import { extractKanjiComponents } from "../graph/kanji.js";
+import { wavyLinkPath } from "../graph/wavyLink.js";
 
 // WordTreeGraph's constants.
 const KANJI_MARK_GLYPH_W = 15;
@@ -66,14 +67,15 @@ const PREVIEW_CSS = `
 @media (max-width:640px){.gp{--zoom-inv:calc(var(--vbw) / 520)}}
 @media (max-width:420px){.gp{--zoom-inv:calc(var(--vbw) / 358)}}
 .gp .graph-link{stroke:var(--border);stroke-width:1.5px}
+.gp .graph-link--semantic{stroke:var(--node-word);opacity:.6}
 .gp .graph-link--kanji-path{stroke-width:2.25px;opacity:.95;stroke-dasharray:5 4;animation:kanji-path-flow 900ms linear infinite}
 .gp .graph-node__label{font-size:13px;fill:#fff;font-weight:600;paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px;stroke-linejoin:round;transform-box:fill-box;transform-origin:center;transform:scale(var(--zoom-inv))}
 .gp .graph-node--kanji .graph-node__label{font-size:17px}
 .gp .graph-node__marks{transform-box:fill-box;transform-origin:center;transform:scale(var(--zoom-inv))}
 .gp .graph-node__expand-ring{stroke:var(--text);opacity:.45;stroke-width:1.5px;stroke-dasharray:3 4}
 .gp .graph-node__kanji-mark{stroke:var(--bg);stroke-width:1.5px}
-.gp .graph-node--kanji-path-target .graph-node__fill{stroke:var(--node-ring-stroke);stroke-width:3.5px}
-.gp .graph-node__select-glow{fill:var(--select-glow-color);filter:blur(var(--select-glow-blur));opacity:var(--select-glow-opacity);transform-box:fill-box;transform-origin:center;animation:select-glow-breathe 2400ms ease-in-out infinite}
+.gp .graph-node--kanji-path-target .graph-node__fill{stroke-width:3.5px}
+.gp .graph-node__select-glow{filter:blur(var(--select-glow-blur));opacity:var(--select-glow-opacity);transform-box:fill-box;transform-origin:center;animation:select-glow-breathe 2400ms ease-in-out infinite}
 .gp a:hover .graph-node__fill{filter:brightness(1.12)}
 @keyframes kanji-path-flow{to{stroke-dashoffset:-18}}
 @keyframes select-glow-breathe{0%,100%{opacity:var(--select-glow-opacity);transform:scale(1)}50%{opacity:calc(var(--select-glow-opacity) * 1.4);transform:scale(1.12)}}
@@ -86,13 +88,11 @@ export function graphPreviewCss() {
 }
 
 /**
- * The SVG for the graph around `root` with `kanji` expanded, as the
- * explorer shows it with `root` selected. `hrefFor(node)` links a node to
- * its page (or null).
+ * Lay out the last of `steps` (see layoutGraphSteps) and draw it with `root`
+ * selected, as SVG fragments styled by graphPreviewCss. `box` bounds the
+ * nodes, for the caller to frame.
  */
-export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) {
-  const dataset = miniDataset(data, root, kanji);
-  const steps = graphSteps(dataset, root, kanji);
+export function drawGraph(steps, root, { hrefFor = () => null } = {}) {
   const graph = steps[steps.length - 1];
   const placed = layoutGraphSteps(steps);
 
@@ -102,7 +102,6 @@ export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) 
     Array.from({ length: KANJI_PATH_COUNT }, (_, i) => `var(--kanji-path-${i + 1})`)
   );
 
-  // Fit the view to the graph, like the explorer's auto-framing.
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -114,17 +113,6 @@ export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) 
     minY = Math.min(minY, node.y - r);
     maxY = Math.max(maxY, node.y + r);
   }
-  const pad = 28;
-  let w = maxX - minX + pad * 2;
-  let h = maxY - minY + pad * 2;
-  // Never narrower than a landscape card, or a two-node graph would render
-  // enormous.
-  const minW = Math.max(560, h * 1.45);
-  const x0 = minX - pad - Math.max(0, minW - w) / 2;
-  w = Math.max(w, minW);
-  const minH = Math.max(320, w / 2.4);
-  const y0 = minY - pad - Math.max(0, minH - h) / 2;
-  h = Math.max(h, minH);
 
   const at = (id) => placed.get(id);
   const links = graph.links
@@ -132,6 +120,9 @@ export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) 
       const s = at(l.source);
       const t = at(l.target);
       if (!s || !t) return "";
+      if (l.kind === "semantic") {
+        return `<path d="${wavyLinkPath(n1(s.x), n1(s.y), n1(t.x), n1(t.y))}" fill="none" class="graph-link graph-link--semantic"/>`;
+      }
       const pathChar =
         s.id === selectedId && t.type === "kanji" && pathColors.has(t.char)
           ? t.char
@@ -168,18 +159,42 @@ export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) 
             .join("")}</g>`
         : "";
       const body =
-        (selected ? `<circle r="${n1(r * 1.15)}" class="graph-node__select-glow" style="--select-glow-color:${fill}"/>` : "") +
-        `<circle r="${r}" class="graph-node__fill" fill="${fill}"/>` +
+        (selected ? `<circle r="${n1(r * 1.15)}" class="graph-node__select-glow" style="fill:${fill}"/>` : "") +
+        `<circle r="${r}" class="graph-node__fill" fill="${fill}"${ring ? ` style="stroke:${ring}"` : ""}/>` +
         (node.expanded ? "" : `<circle r="${r + 5}" class="graph-node__expand-ring" fill="none"/>`) +
         `<text text-anchor="middle" dominant-baseline="central" class="graph-node__label" lang="ja">${labelSvg}</text>` +
         marks;
       const cls = `graph-node graph-node--${node.type}${ring ? " graph-node--kanji-path-target" : ""}`;
-      const style = ring ? ` style="--node-ring-stroke:${ring}"` : "";
-      const g = `<g class="${cls}"${style} transform="translate(${n1(node.x)},${n1(node.y)})">${body}</g>`;
+      const g = `<g class="${cls}" transform="translate(${n1(node.x)},${n1(node.y)})">${body}</g>`;
       const href = hrefFor(node);
       return href ? `<a href="${esc(href)}">${g}</a>` : g;
     })
     .join("");
+  return { links, nodes, box: { minX, minY, maxX, maxY } };
+}
+
+/**
+ * The SVG for the graph around `root` with `kanji` expanded, as the
+ * explorer shows it with `root` selected. `hrefFor(node)` links a node to
+ * its page (or null).
+ */
+export function renderGraphPreview(data, { root, kanji, hrefFor = () => null }) {
+  const dataset = miniDataset(data, root, kanji);
+  const steps = graphSteps(dataset, root, kanji);
+  const { links, nodes, box } = drawGraph(steps, root, { hrefFor });
+  const { minX, minY, maxX, maxY } = box;
+  // Fit the view to the graph, like the explorer's auto-framing.
+  const pad = 28;
+  let w = maxX - minX + pad * 2;
+  let h = maxY - minY + pad * 2;
+  // Never narrower than a landscape card, or a two-node graph would render
+  // enormous.
+  const minW = Math.max(560, h * 1.45);
+  const x0 = minX - pad - Math.max(0, minW - w) / 2;
+  w = Math.max(w, minW);
+  const minH = Math.max(320, w / 2.4);
+  const y0 = minY - pad - Math.max(0, minH - h) / 2;
+  h = Math.max(h, minH);
 
   return `<svg class="gp" viewBox="${n1(x0)} ${n1(y0)} ${n1(w)} ${n1(h)}" style="--vbw:${Math.round(w)}" role="img" aria-label="Word graph around ${esc(root)}">${links}${nodes}</svg>`;
 }

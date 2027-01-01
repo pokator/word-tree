@@ -20,7 +20,7 @@ export function loadSeoData() {
 }
 
 // Rewrites may hand the key over still percent-encoded (or twice).
-function decodeKey(raw) {
+export function decodeKey(raw) {
   let key = raw ?? "";
   for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(key); i++) {
     try {
