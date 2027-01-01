@@ -228,6 +228,11 @@ function LoadingIndicator() {
   );
 }
 
+// The one gesture the graph is built on, and nothing on screen gives it away.
+function expandHint(meaning, touch) {
+  return `${touch ? "Double-tap" : "Double-click"} a ${meaning ? "word" : "kanji"} to expand`;
+}
+
 /**
  * The secondary, exploratory tool alongside DictionaryPanel: the word-tree
  * graph plus everything that controls what it shows (Filters, Reset) and
@@ -253,6 +258,9 @@ export default function GraphPanel({
   modeSwitch,
   onSetModeSwitch,
   deadEndWord,
+  waiting = false,
+  touch = false,
+  showExpandHint = false,
   crossLabel,
   onCross,
   commonness,
@@ -506,6 +514,11 @@ export default function GraphPanel({
       </div>
 
       <div className="graph-canvas" data-fade-links={oneGraph ? (meaning ? "kanji" : "meaning") : undefined}>
+        {graph && !deadEndWord && (waiting || showExpandHint) && (
+          <p className="graph-hint" role={waiting ? "status" : "note"}>
+            {waiting ? "Loading more words…" : expandHint(meaning, touch)}
+          </p>
+        )}
         {deadEndWord && (
           <div className="graph-note" role="status">
             No related words for {deadEndWord}.
@@ -676,6 +689,7 @@ export default function GraphPanel({
         )}
         <p className="graph-panel__stats">
           {stats.words} words &middot; {stats.kanji} kanji shown
+          {graph && datasetLoading ? " · loading the full dictionary…" : ""}
           {datasetSource === "tiny-fallback" && !datasetLoading ? " · offline demo data" : ""}
           {stats.semanticFailed ? " · meaning data didn't load, check your connection" : ""}
         </p>

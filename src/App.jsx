@@ -11,6 +11,8 @@ import { BookmarkIcon, TutorialIcon } from "./components/icons";
 import LuckyButton from "./components/LuckyButton";
 import { luckyCandidates, planLuckyGraph } from "./graph/lucky";
 import { useWordData } from "./data/useWordData";
+import { STARTER_ROOT } from "./data/buildStarter";
+import { STARTER, starterCanExpand, starterCovers, starterCoversKanji, starterOps } from "./data/starterDataset";
 import { useSemantic } from "./data/useSemantic";
 import { useRecentRoots } from "./data/useRecentRoots";
 import { useProgress } from "./progress/useProgress";
@@ -45,7 +47,7 @@ import {
 import { extractKanjiComponents } from "./graph/kanji";
 import "./App.css";
 
-const DEFAULT_ROOT = "日本語";
+const DEFAULT_ROOT = STARTER_ROOT;
 const MAX_WORDS_KEY = "word-tree:max-words-per-branch";
 const JLPT_FILTER_KEY = "word-tree:jlpt-filter";
 const COLOR_BY_DIFFICULTY_KEY = "word-tree:color-by-difficulty";
@@ -54,9 +56,11 @@ const LEGACY_COLOR_BY_READING_KEY = "word-tree:color-by-reading";
 const COLOR_BY_KANJI_PATH_KEY = "word-tree:color-by-kanji-path";
 const COMMONNESS_KEY = "word-tree:commonness";
 const MODE_SWITCH_KEY = "word-tree:mode-switch";
+const EXPANDED_KEY = "word-tree:has-expanded";
 const MAX_WORDS_OPTIONS = [5, 8, 12, 20, 40, Infinity];
 const DEFAULT_JLPT_FILTER = { n5: true, n4: true, n3: true, n2: true, n1: true, unrated: true };
 const EMPTY_SET = new Set();
+const NO_STARTER_PLAN = { ready: [], waiting: [] };
 
 function loadMaxWords() {
   try {
@@ -157,6 +161,16 @@ function loadModeSwitch() {
   }
 }
 
+// Whether this browser has ever expanded a node, after which the
+// graph stops explaining how to.
+function loadHasExpanded() {
+  try {
+    return localStorage.getItem(EXPANDED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 const stashKey = (root, mode) => `${root}\n${mode}`;
 
 // Whether all of a word's meaning neighbours are already shown; a word with no
@@ -249,15 +263,33 @@ export default function App() {
   // the graph -- exploring is the app's hook; the definition is one tap away.
   const [mobileView, setMobileView] = useState("explore"); // "explore" | "definitions"
 
+  // While the dictionary downloads, the home page's word is drawn from a slice
+  // of it that ships with the app (see data/starterDataset.js). `graphData` is
+  // for the graph and the entry beside it only: everything that needs to know
+  // every word (search, bookmarks, Anki) keeps reading `dataset`.
+  const starting = dataset.loading && starterCovers(rootWord, start);
+  const graphData = starting ? STARTER : dataset;
+
+  const [hasExpanded, setHasExpanded] = useState(loadHasExpanded);
+  const handleHasExpanded = useCallback(() => {
+    setHasExpanded(true);
+    try {
+      localStorage.setItem(EXPANDED_KEY, "true");
+    } catch {
+      // localStorage unavailable -- the hint just returns next visit
+    }
+  }, []);
+
   // A word's JLPT bucket is derived from its hardest-tagged kanji (see
   // graph/buildGraph.js) -- there's no stored per-word JLPT field.
   const isJlptAllowed = useCallback(
     (type, idOrWord) => {
-      const bucket = type === "kanji" ? kanjiJlptBucket(dataset, idOrWord) : wordJlptBucket(dataset, idOrWord);
+      const bucket = type === "kanji" ? kanjiJlptBucket(graphData, idOrWord) : wordJlptBucket(graphData, idOrWord);
       return jlptFilter[bucket] !== false;
     },
-    [dataset, jlptFilter]
+    [graphData, jlptFilter]
   );
+  const jlptFilterActive = Object.values(jlptFilter).some((v) => !v);
 
   // Rebuild the graph when the dataset becomes ready or the root word
   // changes -- adjusting state during render (React's documented pattern
@@ -276,16 +308,45 @@ export default function App() {
     if (!semanticReady) loadSemantic(opWords).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [semanticReady, opWords.join("\n")]);
-  const readyKey = dataset.loading || !semanticReady ? null : `${dataset.source}:${rootWord}:${navKey}`;
+
+  // The starter slice can't do every expansion. Those it can't are in `ops`
+  // but not on screen until the dictionary arrives and the graph is replayed.
+  const starterKey = `${STARTER.source}:${rootWord}:${navKey}`;
+  const fromStarter = starting || builtFor === starterKey;
+  const starterPlan = useMemo(
+    () =>
+      fromStarter ? starterOps(rootWord, ops, { maxWords, isJlptAllowed, filtered: jlptFilterActive }) : NO_STARTER_PLAN,
+    [fromStarter, rootWord, ops, maxWords, isJlptAllowed, jlptFilterActive]
+  );
+  const waitingOps = starterPlan.waiting;
+  let readyKey = null;
+  if (starting) readyKey = starterKey;
+  else if (!dataset.loading && semanticReady) readyKey = `${dataset.source}:${rootWord}:${navKey}`;
   if (readyKey && readyKey !== builtFor) {
     setBuiltFor(readyKey);
-    const built = replayGraph(dataset, rootWord, ops, { maxWords, isJlptAllowed, semantic: semanticStore, start });
+    // With nothing left waiting, the starter graph is already exactly what the
+    // dictionary would draw, so it stays as it is rather than being disturbed.
+    const keep = graph && builtFor === starterKey && dataset.source === "local" && waitingOps.length === 0;
+    const built = keep
+      ? graph
+      : replayGraph(graphData, rootWord, starting ? starterPlan.ready : ops, {
+          maxWords,
+          isJlptAllowed,
+          semantic: semanticStore,
+          start,
+        });
     setGraph(built);
-    // A link's sel= can name a node its expansions never revealed.
+    // A link's sel= can name a node its expansions never revealed -- or, in
+    // the starter graph, haven't yet.
     if (!built.nodes.has(selectedId)) {
-      setSelectedId(built.nodes.has(selectFallback) ? selectFallback : wordNodeId(rootWord));
+      if (built.nodes.has(selectFallback)) setSelectedId(selectFallback);
+      else if (!starting) setSelectedId(wordNodeId(rootWord));
     }
-    setSelectFallback(null);
+    if (!starting) setSelectFallback(null);
+  } else if (dataset.loading && !starting && graph) {
+    // Moved on from the starter graph to one that needs the dictionary.
+    setGraph(null);
+    setBuiltFor(null);
   }
 
   // In meaning mode a word's dashed "more to reveal" ring is about its
@@ -314,33 +375,35 @@ export default function App() {
 
   // The word's own component kanji, shown beside its definitions (see
   // DictionaryPanel). Only reachable once the graph exists, which is only
-  // once the dataset has loaded, so dataset.KANJI is always populated here.
+  // once its data has loaded, so graphData.KANJI is always populated here.
   const componentKanji = useMemo(() => {
     if (!selectedNode || selectedNode.type !== "word") return [];
     return extractKanjiComponents(selectedNode.word)
-      .map((char) => dataset.KANJI[char])
+      .map((char) => graphData.KANJI[char])
       .filter(Boolean);
-  }, [selectedNode, dataset]);
+  }, [selectedNode, graphData]);
 
   // The top 5 most common words sharing this kanji, shown beside its
   // on'yomi/kun'yomi (see DictionaryPanel) -- same "Kanji" column idea as
   // componentKanji above, mirrored for the kanji-entry view. Only available
-  // once the full dataset (and its containing-words index) has loaded.
+  // once the full dataset (and its containing-words index) has loaded, or for
+  // the few kanji whose top words are in the starter slice.
   const relatedWords = useMemo(() => {
-    if (!selectedNode || selectedNode.type !== "kanji" || !dataset.WORDS_CONTAINING_KANJI) return [];
-    const candidates = dataset.WORDS_CONTAINING_KANJI[selectedNode.char] ?? [];
+    if (!selectedNode || selectedNode.type !== "kanji" || !graphData.WORDS_CONTAINING_KANJI) return [];
+    if (starting && !starterCoversKanji(selectedNode.char)) return [];
+    const candidates = graphData.WORDS_CONTAINING_KANJI[selectedNode.char] ?? [];
     return candidates
       .slice()
-      .sort((a, b) => (dataset.WORDS_BY_TEXT[a]?.rank ?? 999) - (dataset.WORDS_BY_TEXT[b]?.rank ?? 999))
+      .sort((a, b) => (graphData.WORDS_BY_TEXT[a]?.rank ?? 999) - (graphData.WORDS_BY_TEXT[b]?.rank ?? 999))
       .slice(0, 5)
-      .map((word) => dataset.WORDS_BY_TEXT[word])
+      .map((word) => graphData.WORDS_BY_TEXT[word])
       .filter(Boolean);
-  }, [selectedNode, dataset]);
+  }, [selectedNode, graphData, starting]);
   const selectedItemId = selectedNode && (selectedNode.type === "kanji" ? selectedNode.char : selectedNode.word);
   const selectedJlptLevel = selectedNode
     ? selectedNode.type === "kanji"
       ? (selectedNode.jlpt ?? null)
-      : jlptBucketToLevel(wordJlptBucket(dataset, selectedNode.word))
+      : jlptBucketToLevel(wordJlptBucket(graphData, selectedNode.word))
     : null;
 
   const { getStatus, setStatus: setMasteryStatus, applyStatuses, wordStats } = useProgress();
@@ -643,7 +706,6 @@ export default function App() {
     [focusGroupId, groupsApi.groups, isJlptAllowed]
   );
 
-  const jlptFilterActive = Object.values(jlptFilter).some((v) => !v);
   const filtersActive =
     jlptFilterActive ||
     focusGroupId !== null ||
@@ -657,8 +719,9 @@ export default function App() {
   // node, or a words-per-branch change, just updates the current entry.
   const shownRef = useRef(fromUrl ? graphKey(fromUrl.root, fromUrl.ops, fromUrl.start) : null);
   const graphUrl = exploreUrl({ root: rootWord, ops, sel: selectedId, maxWords, mode, start });
+  const graphLoading = dataset.loading && !starting;
   useEffect(() => {
-    if (dataset.loading) return;
+    if (graphLoading) return;
     const here = decodeURI(window.location.pathname + window.location.search);
     // The untouched home page stays "/".
     if (window.location.pathname === "/" && rootWord === DEFAULT_ROOT && ops.length === 0 && mode === "kanji") return;
@@ -671,7 +734,7 @@ export default function App() {
       window.history.replaceState(null, "", graphUrl);
     }
     shownRef.current = key;
-  }, [dataset.loading, graphUrl, rootWord, ops, mode, start]);
+  }, [graphLoading, graphUrl, rootWord, ops, mode, start]);
 
   const leavingGraphRef = useRef(null);
   useEffect(() => {
@@ -744,7 +807,7 @@ export default function App() {
     (nodeId, forMode = mode) => {
       setSelectedId(nodeId);
       // The graph on screen is about to be replaced by one still loading.
-      if (!semanticReady) return;
+      if (!semanticReady && !starting) return;
       // The root starts out expanded, so double-clicking it changes nothing
       // and isn't a first expand.
       const target = graph?.nodes.get(nodeId);
@@ -753,15 +816,26 @@ export default function App() {
       if (bySense ? meaningExpansionDone(target, semanticStore) : target.expanded) return;
       // By what's expanding, not the mode: a kanji shows the same words either way.
       const dial = bySense ? commonness.meaning : commonness.kanji;
+      if (starting) {
+        const op = expandOp(nodeId, maxWords, { mode: forMode, commonness: dial });
+        if (!starterCanExpand(graph, op, { maxWords, filtered: jlptFilterActive })) {
+          // Recorded now, shown once the dictionary arrives.
+          if (!waitingOps.includes(op)) setOps((o) => [...o, op]);
+          trackOnce("first-expand");
+          handleHasExpanded();
+          return;
+        }
+      }
       const apply = () => {
         trackOnce("first-expand");
+        handleHasExpanded();
         // k:学, k:学~40, k:学@60, w:学校, s:学校@70
         setOps((o) => [...o, expandOp(nodeId, maxWords, { mode: forMode, commonness: dial })]);
         setGraph((prev) => {
           const node = prev?.nodes.get(nodeId);
           if (!node) return prev;
           if (bySense) {
-            return expandSemantic(dataset, prev, node.word, maxWords, {
+            return expandSemantic(graphData, prev, node.word, maxWords, {
               isJlptAllowed,
               commonness: dial,
               semantic: semanticStore,
@@ -769,12 +843,12 @@ export default function App() {
           }
           if (node.expanded) return prev;
           return node.type === "kanji"
-            ? expandKanji(dataset, prev, node.char, maxWords, {
+            ? expandKanji(graphData, prev, node.char, maxWords, {
                 isJlptAllowed,
                 commonness: dial,
                 freqOf: semanticStore.freqOf,
               })
-            : expandWord(dataset, prev, node.word, { isJlptAllowed });
+            : expandWord(graphData, prev, node.word, { isJlptAllowed });
         });
       };
       // Meaning neighbours, or a kanji reveal off the Familiar end of the
@@ -800,7 +874,22 @@ export default function App() {
         }
       );
     },
-    [dataset, graph, mode, navKey, semanticReady, commonness, maxWords, isJlptAllowed, semanticStore, loadSemantic]
+    [
+      graphData,
+      starting,
+      waitingOps,
+      jlptFilterActive,
+      handleHasExpanded,
+      graph,
+      mode,
+      navKey,
+      semanticReady,
+      commonness,
+      maxWords,
+      isJlptAllowed,
+      semanticStore,
+      loadSemantic,
+    ]
   );
 
   // The way across to the other mode from a word. With one graph that's just
@@ -889,22 +978,22 @@ export default function App() {
           : type === "word" && selectedNode.type === "kanji"
             ? { kanjiChar: selectedNode.char, word: key }
             : null;
-      if (link && graph && revealLink(dataset, graph, link) !== graph) {
+      if (link && graph && revealLink(graphData, graph, link) !== graph) {
         setOps((o) => [...o, `l:${link.kanjiChar}/${link.word}`]);
       }
       setGraph((prev) => {
         if (!prev) return prev;
         if (type === "kanji" && selectedNode.type === "word") {
-          return revealLink(dataset, prev, { kanjiChar: key, word: selectedNode.word });
+          return revealLink(graphData, prev, { kanjiChar: key, word: selectedNode.word });
         }
         if (type === "word" && selectedNode.type === "kanji") {
-          return revealLink(dataset, prev, { kanjiChar: selectedNode.char, word: key });
+          return revealLink(graphData, prev, { kanjiChar: selectedNode.char, word: key });
         }
         return prev;
       });
       setSelectedId(type === "kanji" ? kanjiNodeId(key) : wordNodeId(key));
     },
-    [dataset, graph, selectedNode, modeSwitch, mode, handleCrossMode]
+    [graphData, graph, selectedNode, modeSwitch, mode, handleCrossMode]
   );
 
   // The dictionary panel's way across to the other mode from the selected
@@ -1004,6 +1093,9 @@ export default function App() {
       modeSwitch={modeSwitch}
       onSetModeSwitch={handleSetModeSwitch}
       deadEndWord={noRelatedWords ? rawSelected.word : null}
+      waiting={starting && waitingOps.length > 0}
+      touch={!isDesktop}
+      showExpandHint={!hasExpanded && !tutorialOpen}
       crossLabel={crossLabel}
       onCross={crossLabel ? () => handleCrossMode(selectedNode.word) : undefined}
       commonness={commonness[mode]}
