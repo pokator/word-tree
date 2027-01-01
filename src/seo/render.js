@@ -1,8 +1,8 @@
 // Server-rendered, crawlable pages for search: /kanji/<k>, /word/<w>,
 // /kanji (index) and /sitemap.xml. Pure functions of the data built by
 // scripts/generate-seo-data.mjs, so they're unit-testable and api/seo.js
-// is a thin wrapper. Plain HTML + one inline stylesheet, no JavaScript --
-// every page links into the interactive graph at /explore/.
+// is a thin wrapper. Plain HTML + one inline stylesheet; the only JavaScript
+// is analytics. Every page links into the interactive graph at /explore/.
 //
 // Colors and type follow DESIGN.md (ink & paper light, ink-at-night dark).
 
@@ -109,13 +109,26 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px 48px;font-size:13px;borde
 @media (max-width:640px){.hero{grid-template-columns:1fr}.hero__glyph{font-size:96px}.hero h1{font-size:28px}.top nav a.hide-sm{display:none}}
 `.trim();
 
+// Umami's "explore-click": which page and which link sent someone into the
+// explorer. Mark such a link with data-explore="<which link>". Not Umami's own
+// data-umami-event attributes, which hold the click until the event request
+// finishes; its requests are keepalive, so they outlive the page anyway. As in
+// src/lib/events.js, a missing or failing tracker must never matter.
+const EXPLORE_CLICKS = `
+document.addEventListener("click",function(e){
+var a=e.target.closest("a[data-explore]");
+if(a)try{window.umami.track("explore-click",{page:document.body.dataset.page,link:a.dataset.explore})}catch(_){}
+});
+`.trim();
+
 /** [name, path] pairs -> a schema.org BreadcrumbList. */
 const breadcrumbList = (crumbs) => ({
   "@type": "BreadcrumbList",
   itemListElement: crumbs.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + path })),
 });
 
-function page({ title, description, path, body, jsonLd, crumbs, noindex = false }) {
+/** `kind` names the page type in analytics: kanji, word, index or not-found. */
+function page({ kind, title, description, path, body, jsonLd, crumbs, noindex = false }) {
   const url = SITE + path;
   const graph =
     !noindex && jsonLd
@@ -149,11 +162,12 @@ ${graph ? `<script type="application/ld+json">${JSON.stringify(graph).replace(/<
 <script defer src="/m/s.js" data-website-id="60fcf70a-8ca9-4bbf-80c4-7c25e47668b5" data-host-url="/m" data-domains="moto.souravbanerjee.com"></script>
 <style>${STYLE}
 ${graphPreviewCss()}</style>
+<script>${EXPLORE_CLICKS}</script>
 </head>
-<body>
+<body data-page="${kind}">
 <header class="top">
-<a class="top__brand" href="/"><img src="/moto_logo_light.svg" alt="" width="32" height="32">Moto <span lang="ja">元</span></a>
-<nav><a href="/kanji" class="hide-sm">Kanji</a><a class="btn btn--small" href="/">Open the explorer</a></nav>
+<a class="top__brand" href="/" data-explore="logo"><img src="/moto_logo_light.svg" alt="" width="32" height="32">Moto <span lang="ja">元</span></a>
+<nav><a href="/kanji" class="hide-sm">Kanji</a><a class="btn btn--small" href="/" data-explore="header">Open the explorer</a></nav>
 </header>
 <main>
 ${body}
@@ -234,21 +248,22 @@ ${kun.length ? `<dt>Kun'yomi</dt><dd lang="ja">${esc(kun.join("、"))}</dd>` : "
 <dt>Level</dt><dd>${k.jlpt ? `<span class="badge">JLPT N${k.jlpt}</span>` : ""}<span class="badge">Jōyō, ${gradeLabel(k.grade)}</span></dd>
 <dt>Words</dt><dd>${count(k.total)} in the dictionary</dd>
 </dl>
-<a class="btn" href="${explore}">Explore ${esc(char)} in the word graph →</a>
+<a class="btn" href="${explore}" data-explore="hero">Explore ${esc(char)} in the word graph →</a>
 </div>
 </section>
 <figure class="preview">
 ${graph}
-<figcaption><span>The most common words built from <span lang="ja">${esc(char)}</span>. In Moto, tap any of them to keep branching out.</span><a href="${explore}">Open this graph</a></figcaption>
+<figcaption><span>The most common words built from <span lang="ja">${esc(char)}</span>. In Moto, tap any of them to keep branching out.</span><a href="${explore}" data-explore="preview">Open this graph</a></figcaption>
 </figure>
 ${section(`Words that use the on'yomi${on.length ? ` <span lang="ja">(${esc(on.join("・"))})</span>` : ""}`, byType[ON])}
 ${section("Words that use a kun'yomi", byType[KUN])}
 ${section("Other readings", byType.u)}
-${k.total > k.words.length ? `<p class="note">Showing the ${k.words.length} most common of ${count(k.total)} words. <a href="${explore}">See them all in the graph.</a></p>` : ""}
+${k.total > k.words.length ? `<p class="note">Showing the ${k.words.length} most common of ${count(k.total)} words. <a href="${explore}" data-explore="all-words">See them all in the graph.</a></p>` : ""}
 ${related ? `<h2>Kanji that often appear with <span lang="ja">${esc(char)}</span></h2><ul class="chips">${related}</ul>` : ""}
-<section class="cta"><p>Every word here opens into its own kanji. Follow the branches in Moto.</p><a class="btn" href="${explore}">Explore ${esc(char)} →</a></section>`;
+<section class="cta"><p>Every word here opens into its own kanji. Follow the branches in Moto.</p><a class="btn" href="${explore}" data-explore="footer">Explore ${esc(char)} →</a></section>`;
 
   return page({
+    kind: "kanji",
     title,
     description,
     path: kanjiPath(char),
@@ -324,18 +339,19 @@ export function renderWordPage(data, word) {
 <div>
 <h1><span lang="ja">${esc(word)}</span> <span lang="ja">(${esc(w.r)})</span><small>${esc(gloss)}</small></h1>
 <ol class="senses">${senses}</ol>
-<p><a class="btn" href="${explore}">Explore ${esc(word)} in the word graph →</a></p>
+<p><a class="btn" href="${explore}" data-explore="hero">Explore ${esc(word)} in the word graph →</a></p>
 </div>
 </section>
 ${chars.length ? `<figure class="preview">
 ${graph}
-<figcaption><span><span lang="ja">${esc(word)}</span>, its kanji, and other words that share them.</span><a href="${explore}">Open this graph</a></figcaption>
+<figcaption><span><span lang="ja">${esc(word)}</span>, its kanji, and other words that share them.</span><a href="${explore}" data-explore="preview">Open this graph</a></figcaption>
 </figure>` : ""}
 ${kcards ? `<h2>Kanji in <span lang="ja">${esc(word)}</span></h2><ul class="kcards">${kcards}</ul>` : ""}
 ${related.length ? `<h2>Words that share its kanji</h2><ul class="words">${related.slice(0, 18).map(wordItem).join("")}</ul>` : ""}
-<section class="cta"><p>See how <span lang="ja">${esc(word)}</span> connects to the rest of Japanese.</p><a class="btn" href="${explore}">Explore ${esc(word)} →</a></section>`;
+<section class="cta"><p>See how <span lang="ja">${esc(word)}</span> connects to the rest of Japanese.</p><a class="btn" href="${explore}" data-explore="footer">Explore ${esc(word)} →</a></section>`;
 
   return page({
+    kind: "word",
     title,
     description,
     path: wordPath(word),
@@ -367,8 +383,9 @@ ${Object.entries(groups)
         .join("")}</ul>`
   )
   .join("")}
-<section class="cta"><p>Or start from any word and watch it branch into its kanji.</p><a class="btn" href="/">Open the explorer →</a></section>`;
+<section class="cta"><p>Or start from any word and watch it branch into its kanji.</p><a class="btn" href="/" data-explore="footer">Open the explorer →</a></section>`;
   return page({
+    kind: "index",
     title: `Jōyō kanji list: all ${count(data.joyo.length)} kanji with meanings, readings & words | Moto`,
     description: `All ${count(data.joyo.length)} jōyō kanji by school grade, each with its meanings, on'yomi and kun'yomi readings, and the common words built from it.`,
     path: "/kanji",
@@ -382,8 +399,8 @@ export function renderNotFound(kind, key) {
   const body = `
 <h1 style="font-size:36px">No page for <span lang="ja">${esc(key)}</span> yet</h1>
 <p>${kind === "kanji" ? "Kanji pages cover the 2,136 jōyō kanji." : "Word pages cover common words."} You can still explore <span lang="ja">${esc(key)}</span> in the graph.</p>
-<p><a class="btn" href="${explorePath(key)}">Explore ${esc(key)} →</a></p>`;
-  return page({ title: `${key} | Moto`, description: `Explore ${key} in Moto's word graph.`, path: "/", body, noindex: true });
+<p><a class="btn" href="${explorePath(key)}" data-explore="hero">Explore ${esc(key)} →</a></p>`;
+  return page({ kind: "not-found", title: `${key} | Moto`, description: `Explore ${key} in Moto's word graph.`, path: "/", body, noindex: true });
 }
 
 // ----------------------------------------------------------------- sitemap
